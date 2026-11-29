@@ -862,6 +862,15 @@ test('P6.2a planning WBS, approval, RBAC and stale PRD via real Chromium/HTTP',a
   assert.equal((await viewer.request.get(ORIGIN+'/api/projects/'+other+'/engineering/sast/'+boundJob.job_id)).status(),403);
   assert.equal((await post(owner,csrf,sastPath,{})).status(),404);
   assert.equal((await post(owner,'0'.repeat(64),sastPath,{})).status(),403);
+  const depPath=engineering+'/dependency-security/'+boundJob.job_id;
+  const depOpen=await get(owner,depPath);
+  assert.equal(depOpen.state,'BLOCK');
+  assert.equal(depOpen.security_gate,'BLOCK');
+  assert.equal(depOpen.source.sast_digest,sastOpen.evidence_digest);
+  assert.deepEqual(await get(viewer,depPath),depOpen);
+  assert.equal((await viewer.request.get(ORIGIN+'/api/projects/'+other+'/engineering/dependency-security/'+boundJob.job_id)).status(),403);
+  assert.equal((await post(owner,csrf,depPath,{})).status(),404);
+  assert.equal((await post(owner,'0'.repeat(64),depPath,{})).status(),403);
   const repairItem=repairOpen.items[0];
   const repairBody=(action,v,assignee=null)=>({action,finding_id:repairItem.finding_id,registration_digest:repairItem.registration_digest,
     expected_digest:v.evidence_digest,assignee,note:'Controlled repair tracking fixture',confirmation:action+' DEFECT '+boundJob.job_id+' '+repairItem.finding_id});
@@ -957,6 +966,10 @@ test('P6.2a planning WBS, approval, RBAC and stale PRD via real Chromium/HTTP',a
   assert.equal(sastRecovered.security_gate,'BLOCK');
   assert.equal(sastRecovered.source.threat_model_digest,threatRecovered.evidence_digest);
   assert.notEqual(sastRecovered.evidence_digest,sastOpen.evidence_digest);
+  const depRecovered=await get(owner,depPath);
+  assert.equal(depRecovered.state,'BLOCK');
+  assert.equal(depRecovered.source.sast_digest,sastRecovered.evidence_digest);
+  assert.notEqual(depRecovered.evidence_digest,depOpen.evidence_digest);
   const severityRecovered=severityRead();
   assert.equal(severityRecovered.state,'NO_FINDINGS');
   const classificationRecovered=detectDefects(true);
@@ -1336,6 +1349,13 @@ test('P6.2a planning WBS, approval, RBAC and stale PRD via real Chromium/HTTP',a
   fsSandbox.writeFileSync(process.env.ORBIT_FINAL_REGRESSION_LIFECYCLE+'.sast',JSON.stringify({
     source_commit:process.env.GITHUB_SHA,run_id:process.env.GITHUB_RUN_ID,run_attempt:process.env.GITHUB_RUN_ATTEMPT,
     open:sastOpen,recovered:sastRecovered,stale:sastStale,viewer_read:true,cross_project_denied:true,post_denied:true,csrf_denied:true
+  }),{flag:'wx'});
+  const depStale=await get(owner,depPath);
+  assert.equal(depStale.state,'BLOCK');
+  assert.equal(depStale.source,null);
+  fsSandbox.writeFileSync(process.env.ORBIT_FINAL_REGRESSION_LIFECYCLE+'.dependencies',JSON.stringify({
+    source_commit:process.env.GITHUB_SHA,run_id:process.env.GITHUB_RUN_ID,run_attempt:process.env.GITHUB_RUN_ATTEMPT,
+    open:depOpen,recovered:depRecovered,stale:depStale,viewer_read:true,cross_project_denied:true,post_denied:true,csrf_denied:true
   }),{flag:'wx'});
   const repairStale=await get(owner,repairPath);
   assert.equal(repairStale.state,'BLOCK');

@@ -6,6 +6,7 @@ import defect_retest_quality as q
 import security_evidence as security
 import security_threat_model as threat
 import security_sast as sast
+import security_dependencies as deps
 
 def point(db,pid,jid):
     with closing(connect(db)) as c:
@@ -56,7 +57,7 @@ def main():
             require(not t.registry.history(c,pid,jid),'Clean registry baseline required')
             c.rollback()
             closer=c.execute("SELECT m.user_id FROM auth_memberships m JOIN auth_users u ON u.id=m.user_id WHERE m.project_id=? AND m.role='owner' AND u.active=1",(pid,)).fetchone()[0]
-        fail_case=cases[0]['id'];points={};executions=[];security_points={};threat_points={};sast_points={}
+        fail_case=cases[0]['id'];points={};executions=[];security_points={};threat_points={};sast_points={};dependency_points={}
         def execute(fail=False):
             result=run(db,pid,jid,source,m,version+len(executions),fail_case if fail else None)
             require(result['report']['gate']==('BLOCK' if fail else 'PASS'),'Unexpected real Docker result')
@@ -80,6 +81,10 @@ def main():
                     and scan['security_gate']=='BLOCK','Candidate scan missing')
                 require(key!='stale' or scan['state']=='BLOCK','Stale SAST unexpectedly ready')
                 sast_points[key]=scan
+                d=deps.evaluate(pid,jid,scan,proposal)
+                require(d['state']=='BLOCK' and d['security_gate']=='BLOCK'
+                    and d['source'] is not None and d['advisory_status']=='NOT_ASSESSED','Unexpected dependency evidence')
+                dependency_points[key]=d
         execute(True);r1=register(db,pid,jid);mark('open','BLOCK')
         command(db,pid,jid,r1,'ASSIGN','ci-reviewer','ci-developer')
         command(db,pid,jid,r1,'START','ci-developer')
@@ -123,8 +128,10 @@ def main():
         path=os.environ['ORBIT_FINAL_REGRESSION_LIFECYCLE']+'.sast-input'
         fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
         with os.fdopen(fd,'w',encoding='utf-8') as file:json.dump(proposal,file)
+        fd=os.open(path+'.dependencies',os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+        with os.fdopen(fd,'w',encoding='utf-8') as file:json.dump(proposal,file)
         print(json.dumps(dict(schema='orbit.defect-retest-quality-browser.v1',source_commit=os.environ['GITHUB_SHA'],
             run_id=os.environ['GITHUB_RUN_ID'],run_attempt=os.environ['GITHUB_RUN_ATTEMPT'],project_id=pid,job_id=jid,
-            registrations=[r1,r2],executions=executions,points=points,reopen_race=reopen,security_points=security_points,threat_points=threat_points,sast_points=sast_points,
+            registrations=[r1,r2],executions=executions,points=points,reopen_race=reopen,security_points=security_points,threat_points=threat_points,sast_points=sast_points,dependency_points=dependency_points,
             same_run_rejected=True,failed_verify_rejected=True,stale_digest_rejected=True,live_unchanged=True),sort_keys=True))
 if __name__=='__main__':main()

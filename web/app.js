@@ -158,6 +158,7 @@ $('threatModelRefresh').addEventListener('click',loadThreatModel);
 let sastGeneration=0;
 function clearSast(){
  sastGeneration++;
+ clearDependencySecurity();
  $('sastStatus').textContent='Chưa xác minh · Security gate BLOCK';
 }
 async function loadSast(){
@@ -180,6 +181,29 @@ async function loadSast(){
  }catch(e){if(live()){$('sastStatus').textContent='Không thể xác minh · Security gate BLOCK';toast(e.message,true);}}
 }
 $('sastRefresh').addEventListener('click',loadSast);
+let dependencySecurityGeneration=0;
+function clearDependencySecurity(){
+ dependencySecurityGeneration++;
+ $('dependencySecurityStatus').textContent='Chưa xác minh · Security gate BLOCK';
+}
+async function loadDependencySecurity(){
+ const pid=projectId,jid=codingSelected;clearDependencySecurity();
+ if(!pid||!jid)return;
+ const generation=dependencySecurityGeneration,live=()=>generation===dependencySecurityGeneration&&pid===projectId&&jid===codingSelected;
+ try{
+  const v=await api('/api/projects/'+encodeURIComponent(pid)+'/engineering/dependency-security/'+encodeURIComponent(jid));
+  if(!live())return;
+  if(v.schema!=='orbit.dependency-security.v1'||v.project_id!==pid||v.job_id!==jid||
+     !/^[0-9a-f]{64}$/.test(v.evidence_digest)||v.security_gate!=='BLOCK'||v.requirements_approved!==false||
+     v.state!=='BLOCK'||!Array.isArray(v.inventory)||!Array.isArray(v.findings)||!Array.isArray(v.blockers))throw Error('Invalid dependency evidence');
+  $('dependencySecurityStatus').textContent=[v.state,'Security gate: BLOCK','Advisory: '+v.advisory_status,
+   'Inventory: '+v.inventory_status,'Candidate: '+(v.source?.candidate_digest||'—'),
+   ...v.inventory.map(x=>x.ecosystem+' · '+x.name+' @ '+x.version),
+   ...v.findings.map(x=>x.name+' @ '+x.version+' · '+x.advisory_id),
+   ...v.blockers,'Evidence: '+v.evidence_digest,'Offline exact-version baseline · Không phải security clearance'].join('\n');
+ }catch(e){if(live()){$('dependencySecurityStatus').textContent='Không thể xác minh · Security gate BLOCK';toast(e.message,true);}}
+}
+$('dependencySecurityRefresh').addEventListener('click',loadDependencySecurity);
 let repairView=null,retestView=null,repairScope=null,repairGeneration=0,repairBusy=false;
 const repairTransitions={OPEN:['ASSIGN'],ASSIGNED:['REASSIGN','START'],IN_PROGRESS:['REASSIGN','SUBMIT'],
  REPAIR_SUBMITTED:['REJECT','VERIFY'],VERIFIED:['REJECT','CLOSE'],CLOSED:['REOPEN']};
