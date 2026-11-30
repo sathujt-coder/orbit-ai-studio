@@ -46,7 +46,7 @@ class DependencySecurityTests(unittest.TestCase):
         self.assertEqual(v['security_gate'],'BLOCK')
     def test_nonmatch_not_clearance(self):
         raw,h=self.db();v=self.evaluate({'requirements.txt':'example-pkg==2.0'},raw,h)
-        self.assertEqual(v['advisory_status'],'NO_EXPLICIT_VERSION_MATCHES');self.assertEqual(v['state'],'BLOCK')
+        self.assertEqual(v['advisory_status'],'NO_MATCHES_IN_SNAPSHOT');self.assertEqual(v['state'],'BLOCK')
         self.assertTrue(all(v[k] is False for k in d.FLAGS))
     def test_range_not_silently_passed(self):
         raw,h=self.db(ranges=[dict(type='ECOSYSTEM',events=[dict(introduced='0')])])

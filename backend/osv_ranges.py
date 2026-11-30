@@ -127,7 +127,7 @@ def _snapshot(raw,expected,now=None):
         seen.add(record["id"])
         if not isinstance(record.get("affected"),list):raise ValueError("Missing OSV affected packages")
         if record.get("modified") and _date(record["modified"])>generated+dt.timedelta(minutes=5):raise ValueError("OSV record modified after snapshot")
-    return doc,dict(generated_at=doc["generated_at"],age_seconds=max(0,int(age)),
+    return doc,dict(generated_at=doc["generated_at"],
         sources={k:dict(archive_sha256=v["archive_sha256"],last_modified=v["last_modified"],etag=v["etag"]) for k,v in sources.items() if k in ecosystems},
         package_scope=sorted(scopes))
 def match(packages,raw,expected,now=None):

@@ -99,3 +99,9 @@ class OSVRangeTests(unittest.TestCase):
         out=io.BytesIO()
         with zipfile.ZipFile(out,"w") as z:z.writestr("../escape.json","{}")
         with self.assertRaises(ValueError):o._read_archive(out.getvalue(),"PyPI",{"urllib3"})
+
+    def test_snapshot_meta_is_deterministic_across_scan_times(self):
+        raw=snap(record("PyPI","urllib3","ECOSYSTEM",[{"introduced":"1.0"},{"fixed":"2.0"}]))
+        _,first=o.match([{"ecosystem":"PyPI","name":"urllib3","version":"1.5"}],raw,o.sha(raw),NOW)
+        _,later=o.match([{"ecosystem":"PyPI","name":"urllib3","version":"1.5"}],raw,o.sha(raw),NOW+dt.timedelta(seconds=37))
+        self.assertEqual(first,later)
