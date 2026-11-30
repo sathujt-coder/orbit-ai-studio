@@ -16,7 +16,7 @@ class DependencySecurityTests(unittest.TestCase):
     def db(self,version='1.0',ranges=None):
         affected=dict(package=dict(ecosystem='PyPI',name='example-pkg'),versions=[version])
         if ranges:affected['ranges']=ranges
-        raw=json.dumps([dict(id='TEST-ONLY-1',affected=[affected])]).encode();return raw,d.sha(raw)
+        raw=d.osv_ranges.synthetic_snapshot([dict(id='TEST-ONLY-1',affected=[affected])],['PyPI:example-pkg']);return raw,d.sha(raw)
     def evaluate(self,files,raw=None,h=None):
         p=self.proposal(files);return d.evaluate('p','j',self.scan(p),p,raw,h)
     def test_no_manifest_blocks(self):
@@ -50,11 +50,11 @@ class DependencySecurityTests(unittest.TestCase):
         self.assertTrue(all(v[k] is False for k in d.FLAGS))
     def test_range_not_silently_passed(self):
         raw,h=self.db(ranges=[dict(type='ECOSYSTEM',events=[dict(introduced='0')])])
-        self.assertIn('ADVISORY_CONTAINS_UNEVALUATED_RANGES',self.evaluate({'requirements.txt':'example-pkg==2.0'},raw,h)['blockers'])
+        self.assertEqual(self.evaluate({'requirements.txt':'example-pkg==2.0'},raw,h)['range_coverage'],'SUPPORTED_RANGES_EVALUATED')
     def test_bad_database_hash(self):
         raw,h=self.db();self.assertEqual(self.evaluate({'requirements.txt':'example-pkg==1.0'},raw,'0'*64)['advisory_status'],'BLOCK')
     def test_empty_database_blocks(self):
-        raw=b'[]';self.assertEqual(self.evaluate({'requirements.txt':'example-pkg==1.0'},raw,d.sha(raw))['advisory_status'],'BLOCK')
+        raw=d.osv_ranges.synthetic_snapshot([],['PyPI:example-pkg']);self.assertEqual(self.evaluate({'requirements.txt':'example-pkg==1.0'},raw,d.sha(raw))['advisory_status'],'BLOCK')
     def test_tampered_source(self):
         p=self.proposal({'requirements.txt':'example-pkg==1.0'});v=self.scan(p);p['files'][0]['content']='foo==2'
         self.assertIsNone(d.evaluate('p','j',v,p)['source'])

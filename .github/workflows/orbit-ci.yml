@@ -118,8 +118,31 @@ jobs:
           path: ${{ runner.temp }}/orbit-server.log
           retention-days: 7
 
+  osv-snapshot:
+    name: P6.5d.2 — official OSV offline package-scoped snapshot
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download and pin official OSV PyPI/npm records
+        run: python tools/build_osv_snapshot.py --package PyPI:urllib3 --package npm:lodash --output engineering-osv-snapshot.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: osv-real-snapshot
+          path: engineering-osv-snapshot.json
+          if-no-files-found: error
+          retention-days: 14
+
   requirements-browser:
     name: P6.1 Browser E2E — isolated synthetic inference
+    needs: [osv-snapshot]
     runs-on: ubuntu-24.04
     # Cumulative real Git/Docker and dependency evidence checks need CI headroom.
     # Keep individual test, HTTP, inference and Docker deadlines unchanged.
@@ -161,6 +184,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: osv-real-snapshot
+          path: ${{ runner.temp }}/osv-snapshot
+      - name: Pin downloaded OSV snapshot bytes
+        run: |
+          echo "ORBIT_OSV_EXPORT=$RUNNER_TEMP/osv-snapshot/engineering-osv-snapshot.json" >> "$GITHUB_ENV"
+          echo "ORBIT_OSV_EXPORT_SHA256=$(sha256sum "$RUNNER_TEMP/osv-snapshot/engineering-osv-snapshot.json" | cut -d' ' -f1)" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -369,7 +400,7 @@ jobs:
           retention-days: 14
       - name: Verify mandatory dependency security baseline
         id: dependency-security
-        run: python tools/engineering_dependency_security_acceptance.py "$RUNNER_TEMP/engineering-sast-evidence.json" "$RUNNER_TEMP/engineering-defect-retest-quality-evidence.json" "$RUNNER_TEMP/engineering-regression-lifecycle-evidence.json.dependencies" "$RUNNER_TEMP/engineering-regression-lifecycle-evidence.json.sast-input.dependencies" "$RUNNER_TEMP/engineering-dependency-security-evidence.json"
+        run: python tools/engineering_dependency_security_acceptance.py "$RUNNER_TEMP/engineering-sast-evidence.json" "$RUNNER_TEMP/engineering-defect-retest-quality-evidence.json" "$RUNNER_TEMP/engineering-regression-lifecycle-evidence.json.dependencies" "$RUNNER_TEMP/engineering-regression-lifecycle-evidence.json.sast-input.dependencies" "$ORBIT_OSV_EXPORT" "$RUNNER_TEMP/engineering-dependency-security-evidence.json"
       - uses: actions/upload-artifact@v4
         with:
           name: engineering-dependency-security-evidence
@@ -518,8 +549,8 @@ jobs:
           rm -f "$RUNNER_TEMP/engineering-regression-lifecycle-evidence.json.sast-input" "$RUNNER_TEMP/engineering-regression-lifecycle-evidence.json.sast-input.dependencies"
 
   studio-system-acceptance:
-    name: P6.5d.1 — Offline dependency security baseline acceptance
-    needs: [validate, web-e2e, requirements-browser, web-typescript-docker, react-offline-smoke, p4-fixture-e2e, tls-container-smoke, proxy-container-smoke, stress-fixture, planning-system-acceptance]
+    name: P6.5d.2 — Real offline OSV and range-aware acceptance
+    needs: [validate, web-e2e, osv-snapshot, requirements-browser, web-typescript-docker, react-offline-smoke, p4-fixture-e2e, tls-container-smoke, proxy-container-smoke, stress-fixture, planning-system-acceptance]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -533,6 +564,12 @@ jobs:
         with:
           pattern: engineering-*-evidence
           merge-multiple: true
+          path: final-defect-input
+      - name: Download official OSV snapshot for independent final acceptance
+        if: needs.osv-snapshot.result == 'success' && needs.requirements-browser.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: osv-real-snapshot
           path: final-defect-input
       - name: Verify final automated defect acceptance
         id: final-defect
@@ -561,7 +598,7 @@ jobs:
         run: |
           python - <<'PY'
           import json, os, re
-          required = ["validate","web-e2e","requirements-browser","web-typescript-docker","react-offline-smoke","p4-fixture-e2e","tls-container-smoke","proxy-container-smoke","stress-fixture","planning-system-acceptance"]
+          required = ["validate","web-e2e","osv-snapshot","requirements-browser","web-typescript-docker","react-offline-smoke","p4-fixture-e2e","tls-container-smoke","proxy-container-smoke","stress-fixture","planning-system-acceptance"]
           actual = json.loads(os.environ['STUDIO_NEEDS'])
           checks = {key: actual.get(key, {}).get('result', 'missing') for key in required}
           evidence_sha256 = actual.get('requirements-browser', {}).get('outputs', {}).get('dependency_evidence_sha256', '')
@@ -699,18 +736,30 @@ jobs:
           try:
               blob = Path('final-defect-input/engineering-dependency-security-evidence.json').read_bytes()
               ev = json.loads(blob)
+              dependency_security_ev = ev
               dependency_security_valid = (hashlib.sha256(blob).hexdigest()==dependency_security_sha256 and ev['gate']=='PASS'
-                  and ev['schema']=='orbit.dependency-security-acceptance.v1'
+                  and ev['schema']=='orbit.dependency-security-acceptance.v2'
                   and ev['source_commit']==os.environ['GITHUB_SHA'] and ev['run_id']==os.environ['GITHUB_RUN_ID']
                   and ev['run_attempt']==os.environ['GITHUB_RUN_ATTEMPT'] and ev['sast_sha256']==sast_sha256
                   and ev['retest_sha256']==retest_sha256 and ev['security_gate']=='BLOCK'
-                  and ev['real_advisory_coverage']=='NOT_ASSESSED' and ev['dependency_waiver_authorized'] is False
+                  and ev['real_advisory_coverage']=='NOT_ASSESSED' and ev['real_advisory_validation']=='PASS' and ev['dependency_waiver_authorized'] is False
                   and ev['requirements_approved'] is False and ev['security_release_authorized'] is False)
           except (OSError, ValueError, KeyError, TypeError):
               pass
-          passed = defect_passed and security_valid and threat_valid and sast_valid and dependency_security_valid
+          osv_snapshot_valid = False
+          osv_snapshot_sha256 = None
+          try:
+              snapshot_blob = Path('final-defect-input/engineering-osv-snapshot.json').read_bytes()
+              snapshot = json.loads(snapshot_blob)
+              osv_snapshot_sha256 = hashlib.sha256(snapshot_blob).hexdigest()
+              osv_snapshot_valid = (snapshot['schema']=='orbit.osv.snapshot.v1'
+                  and osv_snapshot_sha256 == dependency_security_ev['real_advisory_snapshot_sha256']
+                  and snapshot['packages']==['PyPI:urllib3','npm:lodash'])
+          except (OSError, ValueError, KeyError, TypeError, NameError):
+              pass
+          passed = defect_passed and security_valid and threat_valid and sast_valid and dependency_security_valid and osv_snapshot_valid
           report = dict(schema='orbit.studio-system-acceptance.v1',
-                        milestone='P6.5d.1', source_commit=os.environ['GITHUB_SHA'],
+                        milestone='P6.5d.2', source_commit=os.environ['GITHUB_SHA'],
                         run_id=os.environ['GITHUB_RUN_ID'], run_attempt=os.environ['GITHUB_RUN_ATTEMPT'],
                         checks=checks, dependency_integration_acceptance='PASS' if evidence_valid else 'BLOCK',
                         dependency_evidence_sha256=evidence_sha256 if evidence_valid else None,
@@ -758,7 +807,8 @@ jobs:
                         automated_defect_detection_complete=defect_passed,
                         security_evidence_acceptance='PASS' if security_valid else 'BLOCK',
                         security_evidence_sha256=security_sha256 if security_valid else None,
-                        dependency_security_baseline_acceptance='PASS' if dependency_security_valid else 'BLOCK',
+                        dependency_security_baseline_acceptance='PASS' if dependency_security_valid and osv_snapshot_valid else 'BLOCK',
+                        osv_snapshot_sha256=osv_snapshot_sha256, real_advisory_validation='PASS' if osv_snapshot_valid else 'BLOCK',
                         dependency_security_evidence_sha256=dependency_security_sha256 if dependency_security_valid else None,
                         dependency_vulnerability_coverage='NOT_ASSESSED',
                         sast_acceptance='PASS' if sast_valid else 'BLOCK',
@@ -782,7 +832,7 @@ jobs:
                         defect_integration_evidence_sha256=defect_integration_sha256 if defect_integration_valid else None,
                         automated_defect_detection_evidence_sha256=defect_sha256 if defect_valid else None,
                         system_acceptance='PASS' if passed else 'BLOCK',
-                        development_next_phase='P6.5d.2' if passed else None,
+                        development_next_phase='P6.5d.3' if passed else None,
                         engineering_phase_complete=engineering_passed,
                         development_scope='development_only',
                         transport='isolated_synthetic_inference_and_sandbox_fixture',

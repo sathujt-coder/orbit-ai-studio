@@ -1,4 +1,4 @@
-"""Bounded offline dependency inventory and OSV explicit-version matching.
+"""Bounded offline dependency inventory and OSV range-aware matching.
 
 No package installation, network, candidate execution, or clearance.
 The operator must provision a trusted local advisory export separately.
@@ -10,11 +10,12 @@ import re
 import stat
 from pathlib import PurePosixPath
 import security_sast as sast
+import osv_ranges
 pp=sast.pp
 FLAGS=dict(sast.FLAGS,dependency_waiver_authorized=False)
-POLICY=dict(version='orbit-offline-osv-explicit-v1',ecosystems=['PyPI','npm'],
+POLICY=dict(version='orbit-offline-osv-ranges-v2',ecosystems=['PyPI','npm'],
             max_packages=512,max_advisories=10000,max_database_bytes=8_000_000,
-            transitive_coverage='NOT_VERIFIED',range_coverage='NOT_VERIFIED',freshness='NOT_VERIFIED',
+            transitive_coverage='NOT_VERIFIED',range_coverage='PEP440_AND_SEMVER',freshness='MAX_7_DAYS',
             requirement_id='SR10')
 NAME=re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z')
 NPM=re.compile(r'(?:@[a-z0-9][a-z0-9._-]{0,63}/)?[a-z0-9][a-z0-9._-]{0,127}\Z')
@@ -87,32 +88,12 @@ def load_database(path,expected):
     if len(raw)>POLICY['max_database_bytes'] or sha(raw)!=expected:raise ValueError('Advisory digest mismatch')
     return raw
 def match(packages,raw,expected):
-    if len(raw)>POLICY['max_database_bytes'] or sha(raw)!=expected:raise ValueError('Advisory digest mismatch')
-    db=strict_json(raw)
-    if not isinstance(db,list) or not db or len(db)>POLICY['max_advisories']:raise ValueError('Invalid advisory inventory')
-    findings=set();seen=set();ranges=False
-    keys={(p['ecosystem'],p['name'],p['version']) for p in packages}
-    for record in db:
-        aid=record['id']
-        if not isinstance(aid,str) or not ID.fullmatch(aid) or aid in seen:raise ValueError('Invalid advisory identifier')
-        seen.add(aid)
-        if record.get('withdrawn'):continue
-        if not isinstance(record['affected'],list) or not record['affected']:raise ValueError('Missing affected inventory')
-        for affected in record['affected']:
-            pkg=affected['package'];ec=pkg['ecosystem']
-            if ec not in POLICY['ecosystems']:continue
-            p=package(ec,pkg['name'],'0')
-            versions=affected.get('versions',[])
-            if not isinstance(versions,list) or any(not isinstance(v,str) for v in versions):raise ValueError('Invalid affected versions')
-            if affected.get('ranges'):ranges=True
-            if not versions and not affected.get('ranges'):raise ValueError('Incomplete affected inventory')
-            for k in keys:
-                if k[:2]==(ec,p['name']) and k[2] in versions:findings.add((*k,aid))
-    return [dict(ecosystem=e,name=n,version=v,advisory_id=i,requirement_id='SR10') for e,n,v,i in sorted(findings)],ranges
+    return osv_ranges.match(packages,raw,expected)
 def evaluate(pid,jid,scan,proposal,raw=None,expected=None):
     out=dict(schema='orbit.dependency-security.v1',project_id=pid,job_id=jid,state='BLOCK',security_gate='BLOCK',
         source=None,policy_digest=pp.digest(POLICY),inventory_status='NOT_ASSESSED',advisory_status='NOT_ASSESSED',
-        inventory=[],manifests=[],findings=[],blockers=['INVALID_OR_MISSING_SOURCE'],database_digest=None,**FLAGS)
+        inventory=[],manifests=[],findings=[],blockers=['INVALID_OR_MISSING_SOURCE'],database_digest=None,
+        range_coverage='NOT_ASSESSED',snapshot=None,**FLAGS)
     try:
         if (scan['schema']!='orbit.security-sast.v1' or (scan['project_id'],scan['job_id'])!=(pid,jid)
             or scan['security_gate']!='BLOCK' or scan['evidence_digest']!=pp.digest({k:v for k,v in scan.items() if k!='evidence_digest'})
@@ -127,12 +108,12 @@ def evaluate(pid,jid,scan,proposal,raw=None,expected=None):
         if raw is None:
             out['blockers'].append('ADVISORY_DATABASE_UNAVAILABLE')
         else:
-            out['findings'],ranges=match(out['inventory'],raw,expected)
+            out['findings'],coverage=match(out['inventory'],raw,expected)
             out['database_digest']=expected
-            out['advisory_status']='MATCHES_FOUND' if out['findings'] else 'NO_EXPLICIT_VERSION_MATCHES'
-            out['blockers'].append('ADVISORY_FRESHNESS_AND_COMPLETENESS_NOT_VERIFIED')
-            out['blockers'].append('VERSION_RANGE_EVALUATION_NOT_SUPPORTED')
-            if ranges:out['blockers'].append('ADVISORY_CONTAINS_UNEVALUATED_RANGES')
+            out['snapshot']=coverage['snapshot']
+            out['range_coverage']=coverage['range_coverage']
+            out['advisory_status']=('NOT_ASSESSED' if not out['inventory'] else ('MATCHES_FOUND' if out['findings'] else 'NO_MATCHES_IN_SNAPSHOT'))
+            out['blockers'].extend(coverage['blockers'])
             if out['findings']:out['blockers'].append('VULNERABILITY_MATCHES')
     except (ValueError,KeyError,TypeError,AttributeError,IndexError,OverflowError,RecursionError,OSError):
         out['inventory_status']='BLOCK';out['advisory_status']='BLOCK';out['blockers']=['INVALID_OR_INCOMPLETE_INPUT']
