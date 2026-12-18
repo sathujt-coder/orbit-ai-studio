@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="vi"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#090f1d"><title>ORBIT AI — Autonomous Software Studio</title><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/studio-line.css"></head>
+<html lang="vi"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#090f1d"><title>ORBIT AI — Autonomous Software Studio</title><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/studio-line.css"><link rel="stylesheet" href="/unified.css"></head>
 <body>
 <div class="app-shell">
   <aside class="sidebar">
@@ -18,7 +18,7 @@
     <div class="project-side" id="projectSide"></div>
     <div class="sidebar-bottom">
       <div class="system-status"><span class="status-light"></span><div><b>Hệ thống sẵn sàng</b><small id="systemModel">Đang kết nối...</small></div></div>
-      <div class="sidebar-foot"><span>ORBIT AI STUDIO</span><span>V0.6 WEB</span></div>
+      <div class="sidebar-foot"><span>ORBIT AI STUDIO</span><span>V0.7 DEV</span></div>
     </div>
   </aside>
 
@@ -27,7 +27,7 @@
       <div class="topbar-actions"><span class="header-date" id="headerDate"></span><span class="header-badge"><span></span> LIVE CONTROL</span><a class="btn outline" href="/usage.html">Token Usage</a><a class="btn outline" href="/cost.html">AI Cost</a><a class="btn outline" href="/queue.html">Task Queue</a><a class="btn outline" href="/requirements.html">Product Requirements</a><a class="btn outline" href="/planning.html">Project Planning</a><a class="btn outline" id="monitoringLink" href="/monitoring.html" hidden>Operations</a><a class="btn outline" id="resourceSettingsLink" href="/resources.html" hidden>Resources</a><a class="btn outline" id="providerSettingsLink" href="/providers.html" hidden>AI Providers</a><a class="btn outline" id="authAccount" href="/account.html">Tài khoản</a><div class="profile-avatar">AI</div></div>
     </header>
     <main class="main-content" id="mainContent">
-      <div class="page-heading"><div><div class="eyebrow"><span class="tiny-star">✳</span> AUTONOMOUS SOFTWARE COMPANY</div><h1>Studio <em>Generator</em></h1><p>12 phòng ban · 24 agent · 2 lớp làm việc và phản biện độc lập</p></div><button class="btn primary new-project-btn" id="newProjectBtn"><span>＋</span> Dự án mới</button></div>
+      <div class="page-heading"><div><div class="eyebrow"><span class="tiny-star">✳</span> PROJECT WORKSPACE</div><h1>Unified <em>Workspace</em></h1><p>12 phòng ban · 24 agent · 2 lớp làm việc và phản biện độc lập</p></div><button class="btn primary new-project-btn" id="newProjectBtn"><span>＋</span> Dự án mới</button></div>
       <div class="stats-row" id="statsRow">
         <div class="metric"><div class="metric-head">TỔNG AGENT <span class="metric-glyph">◈</span></div><div class="metric-value">24 <span class="metric-unit">AGENTS</span></div><div class="metric-foot"><span class="mini-dot mint"></span> 12 cặp làm việc độc lập</div></div>
         <div class="metric"><div class="metric-head">PHÒNG BAN <span class="metric-glyph purple">▦</span></div><div class="metric-value">12 <span class="metric-unit">TEAMS</span></div><div class="metric-foot"><span class="mini-dot purple"></span> Toàn bộ vòng đời sản phẩm</div></div>
@@ -160,4 +160,4 @@
 <div class="modal-backdrop hidden" id="chatModal" role="dialog" aria-modal="true"><div class="modal modal-chat"><div class="modal-head"><div><div class="section-label">DIRECT AGENT COMMUNICATION</div><h2 id="chatTitle">Trao đổi với Agent</h2></div><button class="close-btn" data-close="chatModal">×</button></div><div class="chat-feed" id="chatFeed"></div><form id="chatForm" class="chat-form"><textarea id="chatInput" placeholder="Giao nhiệm vụ / yêu cầu phản biện..." rows="2" required></textarea><button class="btn primary" type="submit">Gửi ↗</button></form></div></div>
 <div class="toast-wrap" id="toastWrap"></div>
 <script src="/auth-account.js"></script><script src="/world3d.js"></script><script src="/studio-line.js"></script><script src="/app.js"></script>
-</body></html>
+<script src="/unified.js"></script></body></html>

@@ -210,6 +210,9 @@ function renderWorkflow(holder,state,submit){
  if(!w||w.project_id!==state.project?.id){holder.append(el('p','line-notice','Unified workflow chưa xác minh'));return}
  holder.dataset.projectId=w.project_id;holder.dataset.signature=signature;
  holder.append(el('h2','','Unified Workflow · Artifact Contracts'));
+ const next={APPROVE_PRD:['Phê duyệt yêu cầu sản phẩm','/requirements.html'],ADOPT_PLANNING:['Kiểm tra và tiếp nhận kế hoạch','/planning.html'],WORK_PACKAGE_BINDING_REQUIRED:['Liên kết gói công việc đã duyệt','#studioWorkflow'],CODING_QUEUE_BINDING_REQUIRED:['Xem gói công việc và hàng đợi','#studioWorkflow']}[w.next_checkpoint];
+ if(next){const banner=el('section','v07-checkpoint'),copy=el('div','');copy.append(el('h3','','Bước tiếp theo: '+next[0]),el('p','','Theo trạng thái backend · chưa cấp quyền thực thi hoặc phát hành'));const link=el('a','btn primary','Mở bước tiếp theo');link.href=next[1];banner.append(copy,link);holder.append(banner);}
+
  const panel=(title,status,lines,href)=>{const p=el('section','role-workspace-panel');p.append(el('h3','',title),el('p','line-notice',status));for(const line of lines)p.append(el('p','role-evidence-item',line));if(href){const a=el('a','line-link','Mở workflow ↗');a.href=href;p.append(a)}holder.append(p);return p};
  const revision=w.requirements.revision;
  const p=panel('Product Requirements',w.requirements.state,revision?['PRD v'+revision.version+' · '+revision.digest]:[], '/requirements.html');p.dataset.workflowStage='requirements';

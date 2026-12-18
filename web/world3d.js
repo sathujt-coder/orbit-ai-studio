@@ -32,7 +32,7 @@ class Office3D{
  events(){let c=this.canvas;c.addEventListener('pointerdown',e=>{c.setPointerCapture(e.pointerId);this.drag={x:e.clientX,y:e.clientY,yaw:this.yaw,pitch:this.pitch,moved:false}});c.addEventListener('pointermove',e=>{if(!this.drag)return;let dx=e.clientX-this.drag.x,dy=e.clientY-this.drag.y;if(Math.abs(dx)+Math.abs(dy)>4)this.drag.moved=true;this.yaw=this.drag.yaw-dx*.006;this.pitch=Math.max(.3,Math.min(1.4,this.drag.pitch+dy*.004))});c.addEventListener('pointerup',e=>{if(!this.drag)return;let moved=this.drag.moved;this.drag=null;if(!moved)this.pick(e)});c.addEventListener('wheel',e=>{e.preventDefault();this.zoom=Math.max(16,Math.min(44,this.zoom+Math.sign(e.deltaY)*1.2))},{passive:false});window.addEventListener('resize',()=>this.resize())}
  pick(e){let r=this.canvas.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;let hit=null,best=100;this.stages.forEach((s,i)=>{let p=this.position(i),v=this.project([p.x,1.1,p.z]);if(!v)return;let d=Math.hypot(x-v.x,y-v.y);if(d<best){best=d;hit=s.id}});if(hit)this.onSelect(hit)}
  resize(){let r=this.canvas.getBoundingClientRect(),d=Math.min(window.devicePixelRatio||1,2),w=Math.max(1,Math.round(r.width*d)),h=Math.max(1,Math.round(r.height*d));if(this.canvas.width!==w||this.canvas.height!==h){this.canvas.width=w;this.canvas.height=h;if(this.gl)this.gl.viewport(0,0,w,h)}this.width=r.width;this.height=r.height}
- project(p){if(!this.vp)return null;let m=this.vp,w=m[3]*p[0]+m[7]*p[1]+m[11]*p[2]+m[15];if(w<=.01)return null;let x=(m[0]*p[0]+m[4]*p[1]+m[8]*p[2]+m[12])/w;let y=(m[1]*p[0]+m[5]*p[1]+m[9]*p[2]+m[13])/w;return {x:(x+1)*this.width*.5,y:(1-y)*this.height*.5,w}}
+ project(p){if(!this.vp)return null;let m=this.vp,w=m[3]*p[0]+m[7]*p[1]+m[11]*p[2]+m[15];if(!Number.isFinite(w)||w<=.01)return null;let x=(m[0]*p[0]+m[4]*p[1]+m[8]*p[2]+m[12])/w;let y=(m[1]*p[0]+m[5]*p[1]+m[9]*p[2]+m[13])/w;if(!Number.isFinite(x)||!Number.isFinite(y))return null;return {x:(x+1)*this.width*.5,y:(1-y)*this.height*.5,w}}
  draw(mesh,x,y,z,sx,sy,sz,color,glow=0){let gl=this.gl,g=this.geoms[mesh],l=this.locations;gl.bindBuffer(gl.ARRAY_BUFFER,g.buf);gl.enableVertexAttribArray(l.position);gl.enableVertexAttribArray(l.normal);gl.vertexAttribPointer(l.position,3,gl.FLOAT,false,24,0);gl.vertexAttribPointer(l.normal,3,gl.FLOAT,false,24,12);gl.uniformMatrix4fv(l.model,false,model(x,y,z,sx,sy,sz));gl.uniform3fv(l.color,color);gl.uniform1f(l.glow,glow);gl.drawArrays(gl.TRIANGLES,0,g.count)}
  cube(...args){if(args[0]==='box')args.shift();this.draw('box',...args)}
 
@@ -95,7 +95,7 @@ class Office3D{
   // Labels sit above the real 3D geometry and remain clickable.
   for(const lab of this.labels){let p=this.position(lab.index),v=this.project([p.x,2.02,p.z]);if(!v){lab.el.style.display='none';continue}lab.el.style.display='block';lab.el.style.left=v.x+'px';lab.el.style.top=v.y+'px'}
  }
- render(t){this.resize();if(this.fallback){this.renderFallback(t);return}let gl=this.gl;gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);let eye=[Math.sin(this.yaw)*this.zoom*Math.cos(this.pitch),this.zoom*Math.sin(this.pitch),Math.cos(this.yaw)*this.zoom*Math.cos(this.pitch)];this.vp=multiply(perspective(.77,this.canvas.width/this.canvas.height,.1,130),lookAt(eye,[0,.0,0],[0,1,0]));gl.useProgram(this.pr);gl.uniformMatrix4fv(this.locations.vp,false,this.vp);
+ render(t){this.resize();if(!Number.isFinite(this.width)||!Number.isFinite(this.height)||this.width<=0||this.height<=0)return;if(this.fallback){this.renderFallback(t);return}let gl=this.gl;gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);let eye=[Math.sin(this.yaw)*this.zoom*Math.cos(this.pitch),this.zoom*Math.sin(this.pitch),Math.cos(this.yaw)*this.zoom*Math.cos(this.pitch)];this.vp=multiply(perspective(.77,this.canvas.width/this.canvas.height,.1,130),lookAt(eye,[0,.0,0],[0,1,0]));gl.useProgram(this.pr);gl.uniformMatrix4fv(this.locations.vp,false,this.vp);
  this.cube('box',0,-.55,0,21.5,.15,16.6,[.075,.14,.215]);
  for(let i=0;i<24;i++){let x=-10.3+i*.9;this.cube('box',x,-.465,0,.016,.007,16.3,[.11,.23,.31])}
  for(let i=0;i<19;i++){let z=-7.95+i*.89;this.cube('box',0,-.465,z,20.8,.007,.016,[.11,.23,.31])}
@@ -135,7 +135,7 @@ class Office3D{
  }
  for(let lab of this.labels){let p=this.position(lab.index),v=this.project([p.x,1.95,p.z]);if(!v){lab.el.style.display='none';continue}lab.el.style.display='block';lab.el.style.left=v.x+'px';lab.el.style.top=v.y+'px';lab.el.style.opacity=v.w<5?0:1}
  }
- frame(){let tick=t=>{this.render(t);requestAnimationFrame(tick)};requestAnimationFrame(tick)}
+ frame(){let tick=t=>{try{this.render(t)}finally{requestAnimationFrame(tick)}};requestAnimationFrame(tick)}
 }
 window.Office3D=Office3D;
 })();
